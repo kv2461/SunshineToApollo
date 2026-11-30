@@ -9,7 +9,10 @@
   4. Downloads the latest Apollo release from GitHub, checks its SHA-256, installs it silently.
   5. Copies sunshine.conf, apps.json, sunshine_state.json (paired devices), credentials and covers
      into Apollo, fixing any paths that pointed at the Sunshine folder.
-  6. Starts Apollo and opens its web page.
+  6. Starts Apollo (set to start with Windows) and opens its web page.
+  7. Optional extras (it asks): window-mover commands and hotkeys (move-to, Ctrl+Alt+PgUp/PgDn) and
+     AutoHotkey v2 with a "type __TM to open Task Manager" shortcut. Both start at every logon as
+     admin, through scheduled tasks, so there's no UAC prompt after a reboot.
 
   Paired Moonlight devices keep working because the pairing keys (credentials) and the
   paired-device list (sunshine_state.json) are copied as they are.
@@ -17,6 +20,8 @@
 .PARAMETER SunshineDir   Skip the first picker.
 .PARAMETER ApolloDir     Skip the second picker.
 .PARAMETER SkipInstall   Don't download/install Apollo; only migrate into an existing install.
+.PARAMETER Extras        Install the extras without asking.
+.PARAMETER SkipExtras    Don't install the extras and don't ask.
 .PARAMETER DryRun        Show what would happen without changing anything.
 
 .EXAMPLE
@@ -29,6 +34,8 @@ param(
     [string]$SunshineDir,
     [string]$ApolloDir,
     [switch]$SkipInstall,
+    [switch]$Extras,
+    [switch]$SkipExtras,
     [switch]$DryRun
 )
 
@@ -58,6 +65,8 @@ if (-not $isAdmin -and -not $DryRun) {
     if ($SunshineDir) { $argList += @('-SunshineDir', "`"$SunshineDir`"") }
     if ($ApolloDir)   { $argList += @('-ApolloDir', "`"$ApolloDir`"") }
     if ($SkipInstall) { $argList += '-SkipInstall' }
+    if ($Extras)      { $argList += '-Extras' }
+    if ($SkipExtras)  { $argList += '-SkipExtras' }
     Start-Process powershell.exe -Verb RunAs -ArgumentList $argList
     exit
 }
@@ -154,7 +163,17 @@ if ($alreadyInstalled -and -not $SkipInstall) {
 }
 if ($SkipInstall -and -not $alreadyInstalled -and -not $DryRun) { Fail "Apollo isn't installed in $ApolloDir, so it can't skip the install." }
 
-if (-not $DryRun -and -not (Ask-YesNo "Ready to:`n- back up Sunshine's settings to Documents`n- stop and disable Sunshine (it stays installed)`n$(if (-not $SkipInstall) { "- download and install Apollo into $ApolloDir`n" })- copy your apps, settings and paired devices into Apollo`n`nContinue?")) {
+$extrasDir = Join-Path $env:LOCALAPPDATA 'ApolloTools'
+if (-not $Extras -and -not $SkipExtras) {
+    $Extras = Ask-YesNo ("Also install the streaming extras?`n`n" +
+        "- move-to hotkeys: Ctrl+Alt+PgUp moves all windows to your main screen, Ctrl+Alt+PgDn to Apollo's " +
+        "virtual screen, Ctrl+Alt+Left/Right to the next screen (plus 'move-to' terminal commands)`n" +
+        "- AutoHotkey v2, plus a shortcut: type __TM anywhere to open Task Manager (handy from a Steam Deck or tablet)`n`n" +
+        "Both start automatically every time you log in. Installed into $extrasDir.")
+}
+if ($SkipExtras) { $Extras = $false }
+
+if (-not $DryRun -and -not (Ask-YesNo "Ready to:`n- back up Sunshine's settings to Documents`n- stop and disable Sunshine (it stays installed)`n$(if (-not $SkipInstall) { "- download and install Apollo into $ApolloDir`n" })- copy your apps, settings and paired devices into Apollo`n$(if ($Extras) { "- install the move-to hotkeys and AutoHotkey Task Manager shortcut`n" })`nContinue?")) {
     Fail 'Cancelled. Nothing was changed.'
 }
 
@@ -268,6 +287,83 @@ if (-not (Set-ServiceSafe 'ApolloService' 'Automatic' $false $true)) {
     if (-not $DryRun) { Say '  ApolloService not found. Start Apollo from the Start menu.' 'Yellow' }
 }
 
+# ---- 8. Extras: window mover + AutoHotkey ----
+function Find-AutoHotkeyV2 {
+    foreach ($p in @("$env:ProgramFiles\AutoHotkey\v2\AutoHotkey64.exe", "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe")) {
+        if (Test-Path $p) { return $p }
+    }
+    return $null
+}
+
+function Register-LogonTask($name, $exe, $arguments, $workDir) {
+    # Runs at this user's logon, as admin (no UAC prompt), with no time limit and on battery too.
+    $user = "$env:USERDOMAIN\$env:USERNAME"
+    $action = New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $workDir
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName $name -TaskPath '\ApolloTools\' -Action $action -Trigger $trigger `
+        -Principal $principal -Settings $settings -Force | Out-Null
+}
+
+if ($Extras) {
+    Step 'Step 8: Extras (move-to hotkeys and AutoHotkey), starting at every logon'
+    $here = Join-Path $PSScriptRoot 'extras'
+    if (-not (Test-Path (Join-Path $here 'Move-Windows.ps1'))) { Fail "The extras folder is missing next to this script ($here). Download the whole project, not just the .ps1." }
+
+    # Window mover: copy, put on PATH, start at logon and now.
+    Do-It "Copying move-to scripts to $extrasDir" {
+        New-Item -ItemType Directory -Force $extrasDir | Out-Null
+        Copy-Item "$here\*" $extrasDir -Force
+    }
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (($userPath -split ';') -notcontains $extrasDir) {
+        Do-It "Adding $extrasDir to your PATH (so 'move-to' works in any new terminal)" {
+            [Environment]::SetEnvironmentVariable('Path', ($(if ($userPath) { $userPath.TrimEnd(';') + ';' }) + $extrasDir), 'User')
+        }
+    }
+    $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+    $hotkeyArgs = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$extrasDir\Move-Windows.ps1`" -Hotkeys"
+    Do-It 'Scheduling the move-to hotkeys to start at every logon (task ApolloTools\Move-Windows Hotkeys)' {
+        Register-LogonTask 'Move-Windows Hotkeys' $ps $hotkeyArgs $extrasDir
+    }
+    $running = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*Move-Windows.ps1*-Hotkeys*' }
+    if ($running) { Say '  Move-to hotkeys are already running.' }
+    else { Do-It 'Starting the move-to hotkeys now' { Start-ScheduledTask -TaskPath '\ApolloTools\' -TaskName 'Move-Windows Hotkeys' } }
+
+    # AutoHotkey v2: install if missing (from its GitHub releases, SHA-256 checked).
+    $ahk = Find-AutoHotkeyV2
+    if ($ahk) { Say "  AutoHotkey v2 is already installed ($ahk)." }
+    else {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod 'https://api.github.com/repos/AutoHotkey/AutoHotkey/releases/latest' -Headers @{ 'User-Agent' = 'sunshine-to-apollo' }
+        $a = $rel.assets | Where-Object { $_.name -match '^AutoHotkey_2.*_setup\.exe$' } | Select-Object -First 1
+        if (-not $a) { Fail "Couldn't find the AutoHotkey v2 installer in release $($rel.tag_name)." }
+        Say "  Latest AutoHotkey: $($rel.tag_name)"
+        $ahkSetup = Join-Path $env:TEMP $a.name
+        Do-It "Downloading and installing $($a.name)" {
+            $ProgressPreference = 'SilentlyContinue'
+            Invoke-WebRequest $a.browser_download_url -OutFile $ahkSetup -UseBasicParsing
+            if ($a.digest -match '^sha256:(.+)$' -and (Get-FileHash $ahkSetup -Algorithm SHA256).Hash -ne $Matches[1]) {
+                Remove-Item $ahkSetup -Force; Fail "AutoHotkey download check failed (SHA-256 doesn't match GitHub's). Nothing installed."
+            }
+            $p = Start-Process $ahkSetup -ArgumentList '/silent' -Wait -PassThru
+            Remove-Item $ahkSetup -Force -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { Fail "AutoHotkey installer exited with code $($p.ExitCode)." }
+        }
+        $ahk = Find-AutoHotkeyV2
+        if (-not $ahk -and -not $DryRun) { Fail 'AutoHotkey installed but AutoHotkey64.exe was not found.' }
+        if ($DryRun) { $ahk = "$env:ProgramFiles\AutoHotkey\v2\AutoHotkey64.exe" }
+    }
+    $ahkScript = Join-Path $extrasDir 'Open-TaskManager.ahk'
+    Do-It 'Scheduling the __TM Task Manager shortcut to start at every logon (task ApolloTools\Open-TaskManager)' {
+        Register-LogonTask 'Open-TaskManager' $ahk "`"$ahkScript`"" $extrasDir
+    }
+    Do-It 'Starting the __TM Task Manager shortcut now' { Start-ScheduledTask -TaskPath '\ApolloTools\' -TaskName 'Open-TaskManager' }
+}
+
 Write-Host ''
 Say 'Done.' 'Green'
 Say "  Backup:   $backup"
@@ -275,4 +371,11 @@ Say "  Apollo:   $ApolloDir"
 Say '  Web page: https://localhost:47990 (log in with your old Sunshine username and password)'
 Say '  Sunshine is still installed but disabled. Uninstall it from Settings > Apps once Apollo works.'
 Say '  Your Moonlight devices should connect without pairing again.'
+Say '  Apollo starts with Windows (ApolloService, Automatic).'
+if ($Extras) {
+    Say '  Hotkeys: Ctrl+Alt+PgUp = all windows to main screen, Ctrl+Alt+PgDn = to Apollo screen, Ctrl+Alt+Left/Right = next screen.'
+    Say '  Commands (in a new terminal): move-to main | apollo | next | prev | <number>, move-main, move-apollo'
+    Say '  Type __TM anywhere to open Task Manager.'
+    Say '  Both start every time you log in (Task Scheduler > ApolloTools).'
+}
 if (-not $DryRun) { Start-Process 'https://localhost:47990' }
