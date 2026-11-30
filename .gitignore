@@ -1,0 +1,7 @@
+# Never commit a real Sunshine/Apollo config: it holds pairing keys and your web UI password hash.
+config/
+credentials/
+SunshineToApollo-Backup-*/
+sunshine_state.json
+*.pem
+*.log
