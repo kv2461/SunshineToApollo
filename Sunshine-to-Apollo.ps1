@@ -10,9 +10,8 @@
   5. Copies sunshine.conf, apps.json, sunshine_state.json (paired devices), credentials and covers
      into Apollo, fixing any paths that pointed at the Sunshine folder.
   6. Starts Apollo (set to start with Windows) and opens its web page.
-  7. Optional extras (it asks): window-mover commands and hotkeys (move-to, Ctrl+Alt+PgUp/PgDn) and
-     AutoHotkey v2 with a "type __TM to open Task Manager" shortcut. Both start at every logon as
-     admin, through scheduled tasks, so there's no UAC prompt after a reboot.
+  7. Optional extras (it asks): window-mover commands and hotkeys (move-to, Ctrl+Alt+PgUp/PgDn), which
+     start at every logon as admin through a scheduled task (no UAC prompt after a reboot), and AutoHotkey v2.
 
   Paired Moonlight devices keep working because the pairing keys (credentials) and the
   paired-device list (sunshine_state.json) are copied as they are.
@@ -168,12 +167,12 @@ if (-not $Extras -and -not $SkipExtras) {
     $Extras = Ask-YesNo ("Also install the streaming extras?`n`n" +
         "- move-to hotkeys: Ctrl+Alt+PgUp moves all windows to your main screen, Ctrl+Alt+PgDn to Apollo's " +
         "virtual screen, Ctrl+Alt+Left/Right to the next screen (plus 'move-to' terminal commands)`n" +
-        "- AutoHotkey v2, plus a shortcut: type __TM anywhere to open Task Manager (handy from a Steam Deck or tablet)`n`n" +
-        "Both start automatically every time you log in. Installed into $extrasDir.")
+        "- AutoHotkey v2 (if it isn't installed yet)`n`n" +
+        "The hotkeys start automatically every time you log in. Installed into $extrasDir.")
 }
 if ($SkipExtras) { $Extras = $false }
 
-if (-not $DryRun -and -not (Ask-YesNo "Ready to:`n- back up Sunshine's settings to Documents`n- stop and disable Sunshine (it stays installed)`n$(if (-not $SkipInstall) { "- download and install Apollo into $ApolloDir`n" })- copy your apps, settings and paired devices into Apollo`n$(if ($Extras) { "- install the move-to hotkeys and AutoHotkey Task Manager shortcut`n" })`nContinue?")) {
+if (-not $DryRun -and -not (Ask-YesNo "Ready to:`n- back up Sunshine's settings to Documents`n- stop and disable Sunshine (it stays installed)`n$(if (-not $SkipInstall) { "- download and install Apollo into $ApolloDir`n" })- copy your apps, settings and paired devices into Apollo`n$(if ($Extras) { "- install the move-to hotkeys and AutoHotkey v2`n" })`nContinue?")) {
     Fail 'Cancelled. Nothing was changed.'
 }
 
@@ -308,7 +307,7 @@ function Register-LogonTask($name, $exe, $arguments, $workDir) {
 }
 
 if ($Extras) {
-    Step 'Step 8: Extras (move-to hotkeys and AutoHotkey), starting at every logon'
+    Step 'Step 8: Extras (move-to hotkeys and AutoHotkey)'
     $here = Join-Path $PSScriptRoot 'extras'
     if (-not (Test-Path (Join-Path $here 'Move-Windows.ps1'))) { Fail "The extras folder is missing next to this script ($here). Download the whole project, not just the .ps1." }
 
@@ -353,15 +352,8 @@ if ($Extras) {
             Remove-Item $ahkSetup -Force -ErrorAction SilentlyContinue
             if ($p.ExitCode -ne 0) { Fail "AutoHotkey installer exited with code $($p.ExitCode)." }
         }
-        $ahk = Find-AutoHotkeyV2
-        if (-not $ahk -and -not $DryRun) { Fail 'AutoHotkey installed but AutoHotkey64.exe was not found.' }
-        if ($DryRun) { $ahk = "$env:ProgramFiles\AutoHotkey\v2\AutoHotkey64.exe" }
+        if (-not (Find-AutoHotkeyV2) -and -not $DryRun) { Fail 'AutoHotkey installed but AutoHotkey64.exe was not found.' }
     }
-    $ahkScript = Join-Path $extrasDir 'Open-TaskManager.ahk'
-    Do-It 'Scheduling the __TM Task Manager shortcut to start at every logon (task ApolloTools\Open-TaskManager)' {
-        Register-LogonTask 'Open-TaskManager' $ahk "`"$ahkScript`"" $extrasDir
-    }
-    Do-It 'Starting the __TM Task Manager shortcut now' { Start-ScheduledTask -TaskPath '\ApolloTools\' -TaskName 'Open-TaskManager' }
 }
 
 Write-Host ''
@@ -375,7 +367,7 @@ Say '  Apollo starts with Windows (ApolloService, Automatic).'
 if ($Extras) {
     Say '  Hotkeys: Ctrl+Alt+PgUp = all windows to main screen, Ctrl+Alt+PgDn = to Apollo screen, Ctrl+Alt+Left/Right = next screen.'
     Say '  Commands (in a new terminal): move-to main | apollo | next | prev | <number>, move-main, move-apollo'
-    Say '  Type __TM anywhere to open Task Manager.'
-    Say '  Both start every time you log in (Task Scheduler > ApolloTools).'
+    Say '  The hotkeys start every time you log in (Task Scheduler > ApolloTools).'
+    Say '  AutoHotkey v2 is installed: double-click any .ahk script to run it.'
 }
 if (-not $DryRun) { Start-Process 'https://localhost:47990' }
