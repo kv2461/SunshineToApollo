@@ -91,6 +91,15 @@ double-click any `.ahk` file of your own to run it.
 - If you run the script while signed in as a standard user and type an admin's password at the UAC prompt,
   the extras get set up for that admin account instead. Run it from an admin account.
 
+### Updating the extras (already moved to Apollo)
+
+Download the latest version of this project and double-click **`Update-Extras.cmd`**. It copies the new
+move-to scripts in, restarts the hotkeys so the new version works right away, and installs AutoHotkey v2 if
+it's missing. Sunshine and Apollo aren't touched.
+
+Don't run `Sunshine-to-Apollo.cmd` again just to update the extras: it redoes the whole move and copies
+Sunshine's old settings over Apollo's, which undoes any apps, settings or paired devices you changed in Apollo since.
+
 ## Options
 
 Run it from PowerShell for these:
@@ -107,6 +116,9 @@ powershell -ExecutionPolicy Bypass -File .\Sunshine-to-Apollo.ps1 -SkipInstall
 
 # Install the extras without asking (or -SkipExtras to never ask)
 powershell -ExecutionPolicy Bypass -File .\Sunshine-to-Apollo.ps1 -Extras
+
+# Only install or update the extras (same as double-clicking Update-Extras.cmd)
+powershell -ExecutionPolicy Bypass -File .\Sunshine-to-Apollo.ps1 -ExtrasOnly
 ```
 
 | Option | Meaning |
@@ -116,6 +128,7 @@ powershell -ExecutionPolicy Bypass -File .\Sunshine-to-Apollo.ps1 -Extras
 | `-SkipInstall` | Don't download or install Apollo, only migrate settings. |
 | `-Extras` | Install the streaming extras without asking. |
 | `-SkipExtras` | Don't install the extras and don't ask. |
+| `-ExtrasOnly` | Only install or update the extras and restart the hotkeys. Sunshine and Apollo aren't touched. |
 | `-DryRun` | Show every step without changing anything. |
 
 ## Going back to Sunshine
