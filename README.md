@@ -57,7 +57,7 @@ it or just copy your settings in.
 
 When you stream, Apollo creates a virtual screen sized for your device. Your open windows stay on your
 normal monitor, so you can't see them from the device. These hotkeys move every open window at once and
-keep each window's size and its maximized/minimized state:
+keep each window's size and its maximized/minimized state. The mouse moves to the middle of that screen too:
 
 | Hotkey | Moves all windows to |
 |---|---|

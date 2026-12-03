@@ -1,7 +1,7 @@
 <#
   Move-Windows.ps1
   Moves every open app window onto one display. Keeps each window's size (shrunk to fit)
-  and its maximized/minimized state.
+  and its maximized/minimized state. The mouse moves to the middle of that display too.
 
   Installed by Sunshine-to-Apollo into %LOCALAPPDATA%\ApolloTools, which it adds to your PATH.
   Usage (from any terminal):
@@ -70,6 +70,14 @@ public static class WinMover {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+
+  // Put the mouse in the middle of a display.
+  public static void CenterMouse(IntPtr mon) {
+    SetThreadDpiAwarenessContext(new IntPtr(-4));
+    RECT r = Info(mon).rcMonitor;
+    SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+  }
 
   [StructLayout(LayoutKind.Sequential)] public struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public POINT pt; }
   [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
@@ -212,6 +220,7 @@ function Move-To([string]$Target, [bool]$ListOnly) {
   if ($mon -eq [IntPtr]::Zero) { Write-Host "Couldn't find $label."; return $false }
   Write-Host "Target: $label"
   $result = [WinMover]::Run($mon, $ListOnly)
+  if (-not $ListOnly) { [WinMover]::CenterMouse($mon) }   # the mouse follows the windows
   if ($result.Count -eq 0) { Write-Host "All windows are already on the $label." } else { $result | ForEach-Object { Write-Host $_ } }
   return $true
 }
